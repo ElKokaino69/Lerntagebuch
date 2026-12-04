@@ -17,7 +17,7 @@ appId: `de.enders.lerntagebuch` · © Florian Enders
 - ✅ Prüfung je Woche: zeigt, was für die Abgabe noch fehlt (Wochenthema, Inhalte, Lernfeld, UE) – antippen springt zur Stelle
 - ✨ Wochenthema-Vorschlag aus den Tageseinträgen (KI, offline über die Lernfelder)
 - Übersicht zeigt fehlende Wochen seit Umschulungsbeginn und hat je Woche einen .docx-Knopf
-- 🔔 Erinnerung freitags (Uhrzeit wählbar), nur solange die Woche nicht „fertig“ ist
+- 🔔 Erinnerung freitags (Standard 13:45 Uhr = Unterrichtsende, änderbar), nur solange die Woche nicht „fertig“ ist
 - Lernfelder LF1–LF12 (Rahmenlehrplan FISI 2020), Auswertung „Stunden je Lernfeld“
 - Unterrichtswoche Nr. automatisch ab Umschulungsbeginn, Status offen / fertig / unterschrieben
 - Eine Woche oder alle Wochen auf einmal als .docx teilen/speichern

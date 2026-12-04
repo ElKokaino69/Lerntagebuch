@@ -713,7 +713,7 @@ $('#pdfAll').onclick = e => {
 
 /* ---------- Einstellungen ---------- */
 const SET = { sName: 'name', sBeruf: 'beruf', sStart: 'start', sUE: 'ueMoDo', sUEFr: 'ueFr', sStd: 'std', sLand: 'land', sKey: 'key', sModel: 'model' };
-function renderSet() { Object.entries(SET).forEach(([id, k]) => $('#' + id).value = db.settings[k] ?? ''); $('#sAuto').checked = !!db.settings.autoAi; if ($('#sRem')) { $('#sRem').checked = !!db.settings.remind; $('#sRemAt').value = db.settings.remindAt || '14:00'; $('#remCard').style.display = native ? '' : 'none'; } }
+function renderSet() { Object.entries(SET).forEach(([id, k]) => $('#' + id).value = db.settings[k] ?? ''); $('#sAuto').checked = !!db.settings.autoAi; if ($('#sRem')) { $('#sRem').checked = !!db.settings.remind; $('#sRemAt').value = db.settings.remindAt || '13:45'; $('#remCard').style.display = native ? '' : 'none'; } }
 Object.entries(SET).forEach(([id, k]) => $('#' + id).addEventListener('input', e => {
   db.settings[k] = (['std', 'ueMoDo', 'ueFr'].includes(k)) ? parseFloat(e.target.value) || 0 : e.target.value;
   if (k === 'land') Object.keys(holCache).forEach(x => delete holCache[x]);
@@ -724,9 +724,9 @@ if ($('#sRem')) {
   $('#sRem').addEventListener('change', async e => {
     db.settings.remind = e.target.checked; save();
     if (e.target.checked && LN) { try { const p = await LN.requestPermissions(); if (p.display !== 'granted') { toast('Benachrichtigungen sind nicht erlaubt.'); } } catch (er) {} }
-    planReminder(); if (e.target.checked) toast('Erinnerung freitags um ' + (db.settings.remindAt || '14:00') + ' aktiv.');
+    planReminder(); if (e.target.checked) toast('Erinnerung freitags um ' + (db.settings.remindAt || '13:45') + ' Uhr aktiv (Unterrichtsende).');
   });
-  $('#sRemAt').addEventListener('change', e => { db.settings.remindAt = e.target.value || '14:00'; save(); planReminder(); });
+  $('#sRemAt').addEventListener('change', e => { db.settings.remindAt = e.target.value || '13:45'; save(); planReminder(); });
 }
 $('#lfHelp').innerHTML = LF.map(([k, t]) => `<div><b>${k}</b>${esc(t)}</div>`).join('');
 $('#bkExp').onclick = () => {
@@ -754,7 +754,7 @@ async function planReminder() {
   try {
     await LN.cancel({ notifications: [{ id: REM_ID }] });
     if (!db.settings.remind) return;
-    const [hh, mm] = (db.settings.remindAt || '14:00').split(':').map(Number);
+    const [hh, mm] = (db.settings.remindAt || '13:45').split(':').map(Number);
     // nächster Freitag, dessen Woche noch nicht fertig ist
     for (let n = 0; n < 8; n++) {
       const mon = addDays(monday(new Date()), 7 * n), fri = addDays(mon, 4); fri.setHours(hh, mm, 0, 0);
