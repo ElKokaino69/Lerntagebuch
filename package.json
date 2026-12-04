@@ -1,0 +1,25 @@
+{
+  "name": "lerntagebuch",
+  "version": "1.0.0",
+  "description": "Lerntagebuch / Ausbildungsnachweis-App für Fachinformatiker Systemintegration",
+  "scripts": {
+    "postinstall": "node scripts/copy-libs.js",
+    "sync": "npx cap sync android",
+    "android": "npx cap open android"
+  },
+  "author": "Florian Enders",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3",
+    "jszip": "^3.10.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  },
+  "private": true
+}
