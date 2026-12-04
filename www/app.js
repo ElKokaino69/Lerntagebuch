@@ -282,6 +282,7 @@ function liveBox(ta) {
 }
 const setLive = (s, txt) => { const e = s.live && s.live.querySelector('.lt'); if (e) { e.textContent = txt; e.classList.add('heard'); } };
 let sess = null;                       // laufende Diktat-Sitzung
+const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
 function beginUI(ta, btn) {
   const tgt = ta.id === 'wBem' ? 'bem' : +ta.closest('.day').dataset.i;
   sess = { ta, btn, tgt, key: curKey, cur: '', last: Date.now(), label: btn.innerHTML, live: liveBox(ta), wait: false };
@@ -325,7 +326,7 @@ async function srWatch(s) {
   if (on || sess !== s) return;
   s.wait = true;
   setTimeout(() => {                    // Endergebnis abwarten, dann übernehmen
-    if (sess !== s) return;
+    if (sess !== s || s.stopping) return;
     commit(s);
     if (Date.now() - s.last > IDLE_STOP) return stopDictation();
     setLive(s, 'Weiter … (Stopp tippen zum Beenden)'); srListen(s);
@@ -334,9 +335,12 @@ async function srWatch(s) {
 async function stopDictation() {
   const s = sess; if (!s || s.stopping) return; s.stopping = true;
   clearInterval(s.timer);
-  if (s.kind === 'android') { try { await SR.stop(); } catch (e) {} await new Promise(r => setTimeout(r, 600)); commit(s); }
-  if (s.kind === 'web') { s.rec.onend = null; s.rec.stop(); commit(s); }
-  if (s.kind === 'claude') { try { await dict.stop(); } catch (e) {} commit(s); }
+  s.btn.classList.remove('rec'); s.btn.innerHTML = '…';
+  const t = s.live && s.live.querySelector('.lt'); if (t) t.textContent = 'Wird übernommen …';
+  if (s.kind === 'android') { SR.stop().catch(() => {}); await new Promise(r => setTimeout(r, 700)); }   // stop() meldet sich nie zurück
+  if (s.kind === 'web') { s.rec.onend = null; try { s.rec.stop(); } catch (e) {} await new Promise(r => setTimeout(r, 300)); }
+  if (s.kind === 'claude') await within(dict.stop(), 1500);
+  commit(s);
   endUI(s);
 }
 let dict = null;                       // Artefakt: claude.use('dictation')
@@ -347,7 +351,11 @@ function initDictation(d) {
   d.onState(({ state }) => { if (state === 'idle' && sess && sess.kind === 'claude' && !sess.stopping) { commit(sess); endUI(sess); } });
 }
 async function dictate(ta, btn) {
-  if (sess) { const same = sess.ta === ta; await stopDictation(); if (same) return; }
+  if (sess) {
+    const s = sess, same = s.btn === btn || s.ta === ta;
+    if (s.stopping) { commit(s); endUI(s); if (same) return; }      // hängt? sofort aufräumen
+    else { await stopDictation(); if (same) return; }
+  }
   if (dict) {                           // Artefakt
     const s = beginUI(ta, btn); s.kind = 'claude';
     dict.start().catch(e => { endUI(s); toast(e && e.code === 'not_granted' ? 'Mikrofon nicht freigegeben.' : 'Spracheingabe nicht möglich.'); });
@@ -361,7 +369,7 @@ async function dictate(ta, btn) {
     if (!srHooked) {
       srHooked = true;
       SR.addListener('partialResults', d => {
-        const s = sess; if (!s || s.kind !== 'android') return;
+        const s = sess; if (!s || s.kind !== 'android') return;   // auch während des Stopps: Endergebnis übernehmen
         const m = (d.matches || [])[0] || '';
         if (m && m !== s.cur) { s.cur = m; s.last = Date.now(); setLive(s, m); }
       });
