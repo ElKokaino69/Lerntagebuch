@@ -169,7 +169,16 @@ function renderCheck(w) {
 
 /* ---------- UI: Woche ---------- */
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+const openDays = new Set();
+function autoOpen() {               // beim ersten Anzeigen einer Woche: heutigen bzw. ersten unvollständigen Tag öffnen
+  if ([...openDays].some(k => k.startsWith(curKey))) return;
+  const w = week(), mon = monOfKey(curKey), today = ymd(new Date());
+  let i = w.days.findIndex((_, j) => ymd(addDays(mon, j)) === today);
+  if (i < 0) i = w.days.findIndex(d => !isAbsent(d.ort) && (!d.text.trim() || !d.lf.length));
+  if (i >= 0) openDays.add(curKey + i);
+}
 function renderWeek() {
+  autoOpen();
   const mon = monOfKey(curKey), w = week();
   const { w: kw, y } = isoWeek(mon);
   $('#kwLbl').textContent = `KW ${kw} · ${y}`;
@@ -180,21 +189,28 @@ function renderWeek() {
   $('#days').innerHTML = w.days.map((d, i) => {
     const dt = addDays(mon, i), hol = holidayOf(dt), off = isAbsent(d.ort);
     const cls = d.ort === 'Akademie' ? 'school' : (off ? 'off' : '');
-    return `<div class="card day ${cls}" data-i="${i}">
-      <div class="dayhead">
+    const open = openDays.has(curKey + i);
+    const first = d.text.trim().split('\n')[0].replace(/^[-–•]\s*/, '');
+    const flag = off ? '' : (!d.text.trim() ? '<i class="fl warn">leer</i>' : !d.lf.length ? '<i class="fl warn">LF?</i>' : '<i class="fl ok">✓</i>');
+    return `<div class="card day ${cls} ${open ? 'open' : ''}" data-i="${i}">
+      <div class="dayhead" data-toggle="1">
         <div class="dayname">${TAGE[i]}</div>
-        <div class="daydate">${fmt(dt)}${hol ? `<div class="hol">${esc(hol)}</div>` : ''}</div>
+        <div class="daydate">${fmtShort(dt)}${hol ? `<div class="hol">${esc(hol)}</div>` : ''}</div>
         <select data-k="ort">${ORTE.map(o => `<option value="${o}" ${o === d.ort ? 'selected' : ''}>${ORT_LABEL[o]}</option>`).join('')}</select>
         ${off ? '' : `<input data-k="h" type="number" step="${unitOf(d.ort) === 'h' ? 0.25 : 1}" min="0" max="16" value="${d.h}" aria-label="Zeit"><span class="unit">${unitOf(d.ort)}</span>`}
+        <span class="caret">${open ? '▴' : '▾'}</span>
       </div>
+      <div class="dsum" data-toggle="1"><span class="tx ${first ? '' : 'mut'}">${first ? esc(first) : (off ? esc(hol || ORT_LABEL[d.ort]) : 'Noch nichts eingetragen – antippen')}</span><span class="badges">${d.lf.map(l => `<b>${l}</b>`).join('')}${flag}</span></div>
+      <div class="dbody">
       <textarea data-k="text" placeholder="${off ? 'optional' : 'Unterrichtsthemen / betriebliche Inhalte – Stichpunkte oder einfach einsprechen …'}">${esc(d.text)}</textarea>
       <div class="sub">Lernfeld(er)</div>
       <div class="chips">${lfChips(d.lf, false)}</div>
       <div class="sub">vermittelt durch</div>
       <div class="chips vmbox">${VM.map((v, j) => `<span class="chip vm ${d.vm.includes(v) ? 'on' : ''}" data-vm="${j}">${VM_SHORT[j]}</span>`).join('')}</div>
       <div class="tools">
-        <button class="btn" data-act="mic">🎤 Einsprechen</button>
+        <button class="btn" data-act="mic">🎤 Diktat</button>
         <button class="btn" data-act="ai">✨ Formulieren</button>
+      </div>
       </div>
     </div>`;
   }).join('');
@@ -214,6 +230,7 @@ $('#days').addEventListener('input', e => {
   if (k === 'h') d.h = parseFloat(e.target.value) || 0;
   else if (k === 'text') d.text = e.target.value;
   $('#wSum').textContent = weekLabel(w); save(); renderCheck(w);
+  if (k === 'text') { const s = card.querySelector('.dsum .tx'); if (s) { const f = d.text.trim().split('\n')[0].replace(/^[-–•]\s*/, ''); if (f) { s.textContent = f; s.classList.remove('mut'); } } }
 });
 $('#days').addEventListener('change', e => {
   if (e.target.dataset.k !== 'ort') return;
@@ -224,6 +241,13 @@ $('#days').addEventListener('change', e => {
 });
 $('#days').addEventListener('click', e => {
   const card = e.target.closest('.day'); if (!card) return;
+  if (e.target.closest('[data-toggle]') && !e.target.closest('select,input')) {
+    const k = curKey + card.dataset.i, o = !card.classList.contains('open');
+    o ? openDays.add(k) : openDays.delete(k);
+    card.classList.toggle('open', o); card.querySelector('.caret').textContent = o ? '▴' : '▾';
+    if (o) setTimeout(() => card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+    return;
+  }
   const i = +card.dataset.i, chip = e.target.closest('[data-lf]'), btn = e.target.closest('[data-act]'), vm = e.target.closest('[data-vm]');
   if (vm) {
     const d = touch().days[i], v = VM[+vm.dataset.vm];
@@ -251,6 +275,7 @@ document.addEventListener('click', e => {
   if (!g) return;
   const v = g.dataset.go;
   if (v === 'set') return show('set');
+  if (v !== 'wThema' && !openDays.has(curKey + v)) { openDays.add(curKey + v); renderWeek(); }
   const el = v === 'wThema' ? $('#wThema') : document.querySelector(`.day[data-i="${v}"] textarea`);
   if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => el.focus({ preventScroll: true }), 350); }
 });
