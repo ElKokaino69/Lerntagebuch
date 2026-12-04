@@ -145,6 +145,27 @@ const touch = () => { if (!db.weeks[curKey]) db.weeks[curKey] = week(curKey); sa
 const sumUnit = (w, u) => w.days.reduce((s, d) => s + (!isAbsent(d.ort) && unitOf(d.ort) === u ? (Number(d.h) || 0) : 0), 0);
 const weekLabel = w => { const ue = sumUnit(w, 'UE'), h = sumUnit(w, 'h'); return [ue && fmtH(ue) + ' UE', h && fmtH(h) + ' h'].filter(Boolean).join(' · ') || '0'; };
 const isEmpty = w => !w.thema && !w.bem && w.days.every(d => !d.text.trim());
+/* Was fehlt noch, damit die Woche abgabefertig ist? */
+function checkWeek(w) {
+  const out = [];
+  if (!db.settings.name) out.push({ t: 'Name fehlt (Einstellungen)', go: 'set' });
+  if (!w.thema.trim()) out.push({ t: 'Wochenthema lt. Lehrplan fehlt', go: 'wThema' });
+  w.days.forEach((d, i) => {
+    if (isAbsent(d.ort)) return;
+    if (!d.text.trim()) out.push({ t: `${TAGE_LANG[i]}: keine Inhalte`, go: i });
+    else if (!d.lf.length) out.push({ t: `${TAGE_LANG[i]}: kein Lernfeld`, go: i });
+    if (!d.h) out.push({ t: `${TAGE_LANG[i]}: keine ${unitOf(d.ort)} eingetragen`, go: i });
+  });
+  return out;
+}
+function renderCheck(w) {
+  const box = $('#wCheck'); if (!box) return;
+  const issues = checkWeek(w);
+  box.className = 'check-card ' + (issues.length ? 'warn' : 'ok');
+  box.innerHTML = issues.length
+    ? `<b>Noch ${issues.length} ${issues.length === 1 ? 'Punkt' : 'Punkte'} offen</b>` + issues.map(x => `<button class="issue" data-go="${x.go}">${esc(x.t)} →</button>`).join('')
+    : `<b>✓ Woche vollständig</b><span>Alles ausgefüllt – bereit für die Word-Datei.${w.status === 0 ? ' <button class="issue" data-done="1">Als „fertig“ markieren</button>' : ''}</span>`;
+}
 
 /* ---------- UI: Woche ---------- */
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -178,6 +199,7 @@ function renderWeek() {
     </div>`;
   }).join('');
   $('#wSum').textContent = weekLabel(w);
+  renderCheck(w);
 }
 function lfChips(sel, open) {
   const list = open ? LF : LF.filter(([k]) => sel.includes(k));
@@ -191,7 +213,7 @@ $('#days').addEventListener('input', e => {
   const w = touch(), d = w.days[+card.dataset.i], k = e.target.dataset.k;
   if (k === 'h') d.h = parseFloat(e.target.value) || 0;
   else if (k === 'text') d.text = e.target.value;
-  $('#wSum').textContent = weekLabel(w); save();
+  $('#wSum').textContent = weekLabel(w); save(); renderCheck(w);
 });
 $('#days').addEventListener('change', e => {
   if (e.target.dataset.k !== 'ort') return;
@@ -221,14 +243,24 @@ $('#days').addEventListener('click', e => {
 });
 ['wNr:nr', 'wThema:thema', 'wBem:bem'].forEach(p => {
   const [id, k] = p.split(':');
-  $('#' + id).addEventListener('input', e => { touch()[k] = e.target.value; save(); });
+  $('#' + id).addEventListener('input', e => { touch()[k] = e.target.value; save(); if (k === 'thema') renderCheck(week()); });
+});
+document.addEventListener('click', e => {
+  const g = e.target.closest('[data-go]'), dn = e.target.closest('[data-done]');
+  if (dn) { touch().status = 1; save(); renderWeek(); planReminder(); toast('Woche als fertig markiert.'); return; }
+  if (!g) return;
+  const v = g.dataset.go;
+  if (v === 'set') return show('set');
+  const el = v === 'wThema' ? $('#wThema') : document.querySelector(`.day[data-i="${v}"] textarea`);
+  if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => el.focus({ preventScroll: true }), 350); }
 });
 $('#wStatus').addEventListener('click', e => {
   const c = e.target.closest('.chip'); if (!c) return;
-  touch().status = +c.dataset.s; save(); renderWeek();
+  touch().status = +c.dataset.s; save(); renderWeek(); planReminder();
 });
 $('#prevW').onclick = () => { if (sess) stopDictation(); curKey = keyOf(addDays(monOfKey(curKey), -7)); renderWeek(); };
 $('#nextW').onclick = () => { if (sess) stopDictation(); curKey = keyOf(addDays(monOfKey(curKey), 7)); renderWeek(); };
+$('#themaAi').onclick = e => suggestThema(e.currentTarget);
 $('#copyPrev').onclick = () => {
   const prev = db.weeks[keyOf(addDays(monOfKey(curKey), -7))];
   if (!prev) return toast('Vorwoche ist noch leer.');
@@ -410,6 +442,41 @@ function offlineFormat(text) {
     .filter(s => s.length > 2);
   return parts.map(s => '- ' + s[0].toUpperCase() + s.slice(1)).join('\n');
 }
+/* Allgemeine KI-Anfrage: im Artefakt Claude, in der App Gemini (falls Key) – sonst null */
+async function askAI(prompt) {
+  if (typeof ai !== 'undefined' && ai) return ai.json(prompt, { modelTier: 'quick' });
+  if (!db.settings.key) return null;
+  const model = (db.settings.model || 'gemini-flash-latest').trim();
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': db.settings.key.trim() },
+    body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.3, responseMimeType: 'application/json' } }),
+  });
+  if (!res.ok) throw new Error('KI ' + res.status);
+  const j = await res.json();
+  return JSON.parse((j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '{}').replace(/^```(json)?|```$/g, '').trim());
+}
+function offlineThema(w) {
+  const cnt = {};
+  w.days.forEach(d => d.lf.forEach(l => cnt[l] = (cnt[l] || 0) + (d.h || 1)));
+  const top = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 2);
+  if (!top.length) return '';
+  return `${top[0].replace('LF', 'Lernfeld ')} – ${LF.find(([x]) => x === top[0])[1]}` + (top[1] ? `, ${top[1].replace('LF', 'Lernfeld ')}` : '');
+}
+async function suggestThema(btn) {
+  const w = touch(), notes = w.days.map((d, i) => `${TAGE_LANG[i]}: ${d.text.replace(/\n/g, '; ')} [${d.lf.join(', ')}]`).filter(l => !/: \s*\[\]$/.test(l)).join('\n');
+  if (!w.days.some(d => d.text.trim())) return toast('Erst ein paar Tage eintragen.');
+  const label = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+  let t = '';
+  try {
+    const o = await askAI(`Formuliere aus den Tageseinträgen eines Lerntagebuchs (Umschulung ${db.settings.beruf || 'Fachinformatiker für Systemintegration'}) ein kurzes Wochenthema wie in einem Lehrplan, höchstens 90 Zeichen, sachlich, ohne Anführungszeichen. Nenne das Lernfeld, wenn eindeutig (z. B. "Lernfeld 6 – IT-Service-Management mit ITIL"). Antworte nur als JSON {"thema":"..."}.\n\n${notes}`);
+    t = (o && o.thema || '').trim();
+  } catch (e) {}
+  if (!t) t = offlineThema(w);
+  btn.disabled = false; btn.innerHTML = label;
+  if (!t) return toast('Ordne den Tagen Lernfelder zu – dann kann ich ein Thema vorschlagen.');
+  const old = w.thema; w.thema = t; save(); renderWeek();
+  toastUndo('Wochenthema vorgeschlagen.', () => { w.thema = old; save(); renderWeek(); });
+}
 async function gemini(text, ort) {
   const s = db.settings, model = (s.model || 'gemini-flash-latest').trim();
   const prompt = `Du hilfst beim Führen des wöchentlichen Lerntagebuchs (Ausbildungsnachweis) einer Umschulung zum ${s.beruf || 'Fachinformatiker für Systemintegration'}.
@@ -470,14 +537,30 @@ function renderOver() {
   $('#stW').textContent = keys.length; $('#stU').textContent = fmtH(Math.round(ue)); $('#stH').textContent = fmtH(Math.round(hb));
   const max = Math.max(1, ...Object.values(lfH));
   $('#lfStats').innerHTML = LF.map(([k, t]) => `<div class="lfrow" title="${esc(t)}"><span class="n">${k}</span><div class="bar"><i style="width:${(lfH[k] || 0) / max * 100}%"></i></div><span class="v">${fmtH(Math.round(lfH[k] || 0))} h</span></div>`).join('');
-  $('#wlist').innerHTML = keys.length ? keys.map(k => {
-    const w = db.weeks[k], mon = monOfKey(k), { w: kw } = isoWeek(mon);
+  // fehlende Wochen seit Beginn der Umschulung bis zur aktuellen Woche
+  const all = new Set(keys);
+  if (db.settings.start) {
+    const nowKey = keyOf(monday(new Date()));
+    for (let m = monday(new Date(db.settings.start + 'T12:00:00')); keyOf(m) <= nowKey && all.size < 400; m = addDays(m, 7)) all.add(keyOf(m));
+  }
+  const list = [...all].sort().reverse();
+  const missing = list.filter(k => !keys.includes(k)).length;
+  $('#stMiss').textContent = missing ? `${missing} ${missing === 1 ? 'Woche fehlt' : 'Wochen fehlen'} seit Beginn` : (db.settings.start ? 'Keine Woche fehlt ✓' : 'Beginn in den Einstellungen eintragen, um Lücken zu sehen');
+  $('#wlist').innerHTML = list.length ? list.map(k => {
+    const w = db.weeks[k], mon = monOfKey(k), { w: kw } = isoWeek(mon), nr = (w && w.nr) || autoNr(k) || '–';
+    if (!w || isEmpty(w)) return `<div class="w miss" data-k="${k}"><span class="dot miss"></span>
+      <div class="t">Woche ${esc(nr)} · KW ${kw}<small>${fmtShort(mon)}–${fmt(addDays(mon, 4))} · noch leer</small></div>
+      <button class="dx add" data-open="${k}">eintragen</button></div>`;
+    const n = checkWeek(w).length;
     return `<div class="w" data-k="${k}"><span class="dot s${w.status}"></span>
-      <div class="t">Woche ${esc(w.nr || autoNr(k) || '–')} · KW ${kw}<small>${fmtShort(mon)}–${fmt(addDays(mon, 4))}${w.thema ? ' · ' + esc(w.thema) : ''}</small></div>
-      <span class="h">${weekLabel(w)} · ${STATUS[w.status]}</span></div>`;
+      <div class="t">Woche ${esc(nr)} · KW ${kw}<small>${fmtShort(mon)}–${fmt(addDays(mon, 4))}${w.thema ? ' · ' + esc(w.thema) : ''}</small></div>
+      <span class="h">${weekLabel(w)} · ${n ? n + ' offen' : STATUS[w.status]}</span><button class="dx" data-dx="${k}" aria-label="Woche als Word-Datei">.docx</button></div>`;
   }).join('') : '<p class="hint">Noch keine Wochen eingetragen.</p>';
 }
-$('#wlist').addEventListener('click', e => { const r = e.target.closest('.w'); if (r) { curKey = r.dataset.k; show('week'); } });
+$('#wlist').addEventListener('click', e => {
+  const x = e.target.closest('[data-dx]'); if (x) { e.stopPropagation(); exportWeeks([x.dataset.dx], x); return; }
+  const r = e.target.closest('.w'); if (r) { curKey = r.dataset.k; show('week'); }
+});
 
 /* ---------- Word-Export ---------- */
 /* Word-Export: füllt die Original-Vorlage „Lerntagebuch“ (Stand 11/2025) – bleibt in Word editierbar */
@@ -621,6 +704,7 @@ async function exportWeeks(keys, btn) {
   btn.disabled = false; btn.innerHTML = label;
 }
 $('#pdfWeek').onclick = e => { saveNow(); exportWeeks([curKey], e.currentTarget); };
+$('#docxTop').onclick = e => { saveNow(); exportWeeks([curKey], e.currentTarget); };
 $('#pdfAll').onclick = e => {
   const keys = Object.keys(db.weeks).filter(k => !isEmpty(db.weeks[k])).sort();
   if (!keys.length) return toast('Noch keine Wochen eingetragen.');
@@ -629,13 +713,21 @@ $('#pdfAll').onclick = e => {
 
 /* ---------- Einstellungen ---------- */
 const SET = { sName: 'name', sBeruf: 'beruf', sStart: 'start', sUE: 'ueMoDo', sUEFr: 'ueFr', sStd: 'std', sLand: 'land', sKey: 'key', sModel: 'model' };
-function renderSet() { Object.entries(SET).forEach(([id, k]) => $('#' + id).value = db.settings[k] ?? ''); $('#sAuto').checked = !!db.settings.autoAi; }
+function renderSet() { Object.entries(SET).forEach(([id, k]) => $('#' + id).value = db.settings[k] ?? ''); $('#sAuto').checked = !!db.settings.autoAi; if ($('#sRem')) { $('#sRem').checked = !!db.settings.remind; $('#sRemAt').value = db.settings.remindAt || '14:00'; $('#remCard').style.display = native ? '' : 'none'; } }
 Object.entries(SET).forEach(([id, k]) => $('#' + id).addEventListener('input', e => {
   db.settings[k] = (['std', 'ueMoDo', 'ueFr'].includes(k)) ? parseFloat(e.target.value) || 0 : e.target.value;
   if (k === 'land') Object.keys(holCache).forEach(x => delete holCache[x]);
   save();
 }));
 $('#sAuto').addEventListener('change', e => { db.settings.autoAi = e.target.checked; save(); });
+if ($('#sRem')) {
+  $('#sRem').addEventListener('change', async e => {
+    db.settings.remind = e.target.checked; save();
+    if (e.target.checked && LN) { try { const p = await LN.requestPermissions(); if (p.display !== 'granted') { toast('Benachrichtigungen sind nicht erlaubt.'); } } catch (er) {} }
+    planReminder(); if (e.target.checked) toast('Erinnerung freitags um ' + (db.settings.remindAt || '14:00') + ' aktiv.');
+  });
+  $('#sRemAt').addEventListener('change', e => { db.settings.remindAt = e.target.value || '14:00'; save(); planReminder(); });
+}
 $('#lfHelp').innerHTML = LF.map(([k, t]) => `<div><b>${k}</b>${esc(t)}</div>`).join('');
 $('#bkExp').onclick = () => {
   saveNow();
@@ -655,6 +747,25 @@ $('#bkFile').onchange = async e => {
   e.target.value = '';
 };
 
+/* ---------- Erinnerung (Android) ---------- */
+const LN = P.LocalNotifications, REM_ID = 4901;
+async function planReminder() {
+  if (!native || !LN) return;
+  try {
+    await LN.cancel({ notifications: [{ id: REM_ID }] });
+    if (!db.settings.remind) return;
+    const [hh, mm] = (db.settings.remindAt || '14:00').split(':').map(Number);
+    // nächster Freitag, dessen Woche noch nicht fertig ist
+    for (let n = 0; n < 8; n++) {
+      const mon = addDays(monday(new Date()), 7 * n), fri = addDays(mon, 4); fri.setHours(hh, mm, 0, 0);
+      const w = db.weeks[keyOf(mon)];
+      if (fri <= new Date() || (w && w.status > 0)) continue;
+      const { w: kw } = isoWeek(mon);
+      await LN.schedule({ notifications: [{ id: REM_ID, title: 'Lerntagebuch', body: `KW ${kw} ist noch offen – kurz eintragen und als Word-Datei speichern.`, schedule: { at: fri, allowWhileIdle: true }, isExactNotification: false }] });
+      return;
+    }
+  } catch (e) {}
+}
 /* ---------- Navigation & Toast ---------- */
 function show(v) {
   $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -678,4 +789,5 @@ function toastUndo(msg, fn) {
 if (P.App && P.App.addListener) P.App.addListener('backButton', () => { if (!$('#v-week').classList.contains('on')) show('week'); else P.App.exitApp(); });
 
 /* Erststart: Einstellungen zeigen */
+planReminder();
 if (!db.settings.name) { show('set'); toast('Trag kurz deine Angaben ein – dann geht’s los.'); } else show('week');

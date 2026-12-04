@@ -61,6 +61,19 @@ textarea{resize:vertical;min-height:92px}
 .live .lt.heard{color:var(--txt);font-style:italic}
 .check{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:14px}
 .check input{width:22px;height:22px;accent-color:var(--acc)}
+.icon.docx{width:auto;padding:0 10px;background:var(--acc);color:#04130a;border-color:var(--acc);font-weight:800;font-family:var(--mono);display:flex;flex-direction:column;line-height:1}
+.icon.docx small{font-size:9px;font-weight:700}
+.icon.sm{width:44px;height:44px;flex:none}
+.w .dx{flex:none;border:1px solid var(--acc2);background:rgba(61,220,132,.12);color:var(--acc);border-radius:10px;padding:8px 10px;font:600 12px var(--mono);cursor:pointer}
+.w.miss{opacity:.8}.w.miss .t{color:var(--mut)}
+.dot.miss{background:var(--red)}
+.w .dx.add{border-color:var(--red);color:var(--red);background:rgba(255,107,107,.08)}
+.check-card{margin:10px 0;padding:12px 14px;border-radius:16px;border:1px solid var(--line);display:flex;flex-direction:column;gap:6px;font-size:14px}
+.check-card.ok{border-color:var(--acc2);background:rgba(61,220,132,.07)}.check-card.ok b{color:var(--acc)}
+.check-card.warn{border-color:var(--warn);background:rgba(255,181,71,.07)}.check-card.warn b{color:var(--warn)}
+.check-card span{color:var(--mut)}
+.issue{all:unset;cursor:pointer;color:var(--txt);padding:5px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.issue:last-child{border-bottom:0}
 .chip.vm.on{background:rgba(108,184,255,.14);border-color:var(--blue);color:var(--blue)}
 .sub{font-size:11px;color:var(--mut);margin-top:8px;font-family:var(--mono)}
 .unit{font-size:11px;color:var(--mut);font-family:var(--mono);margin-left:-4px}
@@ -107,6 +120,7 @@ nav button.on{color:var(--acc)}
     <button class="icon" id="prevW" aria-label="Vorige Woche">◀</button>
     <div class="mid"><div class="kw" id="kwLbl">KW</div><div class="rng" id="rngLbl"></div></div>
     <button class="icon" id="nextW" aria-label="Nächste Woche">▶</button>
+    <button class="icon docx" id="docxTop" aria-label="Woche als Word-Datei">W<small>.docx</small></button>
   </div>
 </header>
 
@@ -116,7 +130,7 @@ nav button.on{color:var(--acc)}
     <div class="card">
       <div class="row">
         <div style="width:96px"><label class="f">Woche Nr.</label><input id="wNr" inputmode="numeric"></div>
-        <div class="grow"><label class="f">Wochenthema lt. Lehrplan</label><input id="wThema" placeholder="z. B. LF9 – Netzwerke und Dienste"></div>
+        <div class="grow"><label class="f">Wochenthema lt. Lehrplan</label><div class="row"><input id="wThema" class="grow" placeholder="z. B. LF9 – Netzwerke und Dienste"><button class="icon sm" id="themaAi" aria-label="Wochenthema vorschlagen" title="Wochenthema vorschlagen">✨</button></div></div>
       </div>
       <label class="f">Status</label>
       <div class="status" id="wStatus">
@@ -132,6 +146,7 @@ nav button.on{color:var(--acc)}
       <div class="tools"><button class="btn" data-mic="wBem">🎤 Einsprechen</button></div>
       <p class="hint">Das Feld für die Lernprozessbegleitung bleibt in der Word-Datei frei.</p>
     </div>
+    <div id="wCheck" class="check-card"></div>
     <div class="card">
       <div class="sum"><span>Diese Woche</span><b id="wSum">0</b></div>
       <div class="tools" style="margin-top:10px">
@@ -158,6 +173,7 @@ nav button.on{color:var(--acc)}
     </div>
     <div class="card">
       <h3>Alle Wochen</h3>
+      <p class="hint" id="stMiss" style="margin:0 0 6px"></p>
       <div class="wlist" id="wlist"></div>
       <div class="tools"><button class="btn pri" id="pdfAll">📚 Alle Wochen als .docx</button></div>
     </div>
@@ -186,6 +202,12 @@ nav button.on{color:var(--acc)}
       <label class="check"><input type="checkbox" id="sAuto"> Nach dem Diktat automatisch formulieren</label>
       <p class="hint">Ohne Key formatiert die App deine Notizen offline und schätzt Lernfelder und Vermittlungsform über Schlüsselwörter. Mit Key formuliert Gemini die Inhalte sauber im Stil des Lerntagebuchs. Der Key bleibt nur auf diesem Gerät.</p>
     </div>
+    <div class="card" id="remCard">
+      <h3>Erinnerung</h3>
+      <label class="check"><input type="checkbox" id="sRem"> Freitags erinnern, wenn die Woche noch offen ist</label>
+      <div class="row" style="margin-top:8px"><label class="f" style="margin:0">Uhrzeit</label><input id="sRemAt" type="time" value="14:00" style="width:130px"></div>
+      <p class="hint">Ist die Woche als „fertig“ markiert, fällt die Erinnerung für diese Woche weg.</p>
+    </div>
     <div class="card">
       <h3>Daten</h3>
       <div class="tools">
@@ -199,7 +221,7 @@ nav button.on{color:var(--acc)}
       <h3>Lernfelder FISI</h3>
       <div class="lfhelp" id="lfHelp"></div>
     </div>
-    <p class="hint" style="text-align:center;margin:16px 0">Lerntagebuch v1.3.1 · © Florian Enders</p>
+    <p class="hint" style="text-align:center;margin:16px 0">Lerntagebuch v1.4 · © Florian Enders</p>
   </section>
 </main>
 
